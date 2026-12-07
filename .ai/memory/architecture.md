@@ -1,11 +1,12 @@
 # Архитектура backend
-> Проверено: 2026-11-30 @ c209415+dirty
+> Проверено: 2026-12-07 @ 77692e2
 
 Фазы 1–4 реализованы: каркас, схема БД, auth, чаты и участники, сообщения и история, WebSocket-доставка (спека `docs/contract.md`). Целевые слои и соглашения — `product-agreements.md`.
 
 ## Модули (`src/`)
 - `config/` — `parseEnv` (zod) и глобальный `ConfigService`; переменные — `.env.example`.
-- `prisma/` — глобальный `PrismaService` (Prisma 7 + `@prisma/adapter-pg`); клиент генерируется в `src/generated/` (не в git, `npm run db:generate`).
+- `health/` — `HealthController` (пути `/api/health/live` и `/ready` без guard, `Cache-Control: no-store`, 503 `{status:'unavailable'}` без исключения, чтобы фильтр не логировал), `HealthService.isReady` (single-flight, кэш `cacheMs` ~1 с, одна строка warn при смене состояния БД ok↔fail). **Health-пути не логируются**: будущий HTTP-логгер обязан их исключать (BE-68).
+- `prisma/` — глобальный `PrismaService` (Prisma 7 + `@prisma/adapter-pg`; `ping()` — проба с таймаутом `readyTimeoutMs`=2 с и очисткой секретов, используется `/ready`); клиент генерируется в `src/generated/` (не в git, `npm run db:generate`).
 - `common/` — `AppError`/`ErrorCode`/`ValidationCode` (необязательное `details: {field, code}[]` у `400`, BE-41), `AppExceptionFilter` (формат `{error:{code,message,details?}}`), `ZodValidationPipe` (опция `details: true` — только для auth) и `validation-details.ts` (issues zod → `details`), `OriginGuard` (публичные POST: `Origin` из `ALLOWED_ORIGINS`), `AuthRateLimitGuard` + `SlidingWindowLimiter` (бакет на IP, `AUTH_RATE_PER_MINUTE`, BE-D28), `text-input.ts` (`containsForbiddenChars`, профили `singleLine`/`multiline`, BE-46, BE-D40), `LoginAttemptLimiter` (singleton в `CommonModule`: 10 попыток входа на нормализованный логин за 15 минут, `429` + `Retry-After`; `acquire` до поиска в БД и argon2, `release` после верного пароля; не по формату логины не считаются; BE-40, BE-D34, BE-D35, BE-D39).
 - `sessions/` — `SessionsService` (токен 32 байта, в БД sha256; `create(userId, tx?)`, `renew` (скользящий TTL 400 дней: условный `updateMany` не чаще раза в сутки), `revokeAllForUser`, `revokeOtherSessions(userId, keepToken, tx?)`; сессии отключённых не возвращаются), `SessionGuard` (после `authenticate` вызывает `SessionsService.renew` и перевыставляет cookie `sid`, BE-36; WS продление не вызывает), `CsrfGuard`, `parseCookies`.
 - `auth/` — `AuthController` (`POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/session`, `POST /api/auth/logout`, `POST /api/auth/logout-all`), `AuthService` (регистрация и вход, BE-44; `changePassword`, BE-39: лимит по логину → проверка текущего пароля → хэш нового вне транзакции → под `FOR UPDATE` сверка `password_hash`, запись, удаление остальных сессий), `dto/credentials.dto.ts` (zod-схемы тел; ошибки полей — issues с `params.code` для `details`), `session-user.ts` (`SESSION_USER_SELECT`, `toSessionUser`, `SessionUser`), `session-cookie.ts` (cookie `sid`: чтение, установка, очистка), `user-lock.ts` (`lockUserRow`: `FOR UPDATE` строки пользователя, общая точка входа, отключения админом, смены пароля), `cookie-options.ts`. `AuthModule` импортирует `CommonModule` (guards входа). OAuth и passkeys нет (SH-D14, BE-D38).
@@ -23,6 +24,7 @@
 - Сообщения (фаза 3): `POST /chats/:id/messages`, `GET /chats/:id/messages` (`before`/`since`/`limit`), `POST /chats/:id/read`.
 - Чаты (фаза 2): `GET /chats`, `POST /chats`, `GET /chats/:id`, `PATCH /chats/:id`, `DELETE /chats/:id` (BE-52: каскад, `chat.removed` всем участникам включая owner), `POST /chats/:id/members`, `DELETE /chats/:id/members/:userId`. Формы и коды — §2 спеки.
 - `GET /users`, `PATCH /me`, `POST /me/password`; админ: `GET /admin/users`, `PATCH /admin/users/:id`.
+- Служебные (без guard, BE-68): `GET /health/live`, `GET /health/ready`.
 - WebSocket: `GET /ws` (без префикса `/api`).
 
 ## Поток входа
