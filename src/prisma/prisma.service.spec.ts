@@ -146,3 +146,46 @@ describe('PrismaService startup check', () => {
     });
   });
 });
+
+describe('PrismaService.ping (проба готовности)', () => {
+  let service: PrismaService;
+  let query: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    service = new PrismaService(
+      makeConfig(`postgresql://user:${SECRET}@localhost:5999/db`),
+    );
+    query = vi.fn().mockResolvedValue([{ '?column?': 1 }]);
+    Object.assign(service, { $queryRaw: query });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('при доступной БД выполняет SELECT 1 и резолвится', async () => {
+    await expect(service.ping()).resolves.toBeUndefined();
+    expect(query).toHaveBeenCalledTimes(1);
+  });
+
+  it('по таймауту readyTimeoutMs бросает ошибку', async () => {
+    query.mockReturnValue(new Promise(() => {}));
+    const result = service.ping().then(
+      () => undefined,
+      (e: Error) => e,
+    );
+    await vi.advanceTimersByTimeAsync(service.readyTimeoutMs);
+    expect((await result)?.message).toContain('timed out');
+  });
+
+  it('ошибка БД пробрасывается без пароля из строки подключения', async () => {
+    query.mockRejectedValue(
+      new Error(`connect failed postgresql://user:${SECRET}@localhost:5999/db`),
+    );
+    const error = await service.ping().catch((e: Error) => e);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).not.toContain(SECRET);
+  });
+});

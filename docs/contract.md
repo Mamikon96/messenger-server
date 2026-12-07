@@ -60,6 +60,8 @@
 | `POST /chats/:id/read` | `{seq}`; `last_read_seq` двигается только вперёд (меньший `seq` — `204` без изменений); `seq` больше `last_seq` чата — `400`. Выполняется в транзакции с блокировками «чат → участник», как отправка; при фактическом сдвиге все текущие участники (включая читающего) получают `chat.read`, без сдвига события нет | 204, 400, 404 |
 | `GET /admin/users` | Все пользователи, включая отключённых: `[{id, name, avatarUrl, isAdmin, disabledAt}]` по `name` | 200, 403 |
 | `PATCH /admin/users/:id` | `{isAdmin?, disabled?}` (хотя бы одно поле); изменить себя нельзя (`403 forbidden`); отключение удаляет сессии пользователя | 200, 400, 403, 404 |
+| `GET /health/live` | Служебная проба живости (BE-68): `{status:'ok'}`; без сессии, CSRF и Origin, БД не трогает; `Cache-Control: no-store`; не логируется | 200 |
+| `GET /health/ready` | Служебная проба готовности (BE-68): `SELECT 1` с таймаутом 2 с; `{status:'ok'}` или `{status:'unavailable'}` (вне формата `error`, без деталей); одна проверка за раз, результат кэшируется ~1 с; `Cache-Control: no-store`; не логируется | 200, 503 |
 
 `ChatDto` — единая форма чата: `{id, type, title, lastSeq, members:[{userId, name, avatarUrl, role}]}`; участники упорядочены по `joined_at`, затем по `userId`. Она же — ответ `POST /chats`, `GET /chats/:id`, `PATCH /chats/:id` и payload события `chat.created`. В `direct` оба участника `member`.
 

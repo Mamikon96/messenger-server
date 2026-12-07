@@ -1,14 +1,28 @@
 # Задачи backend
-> Проверено: 2026-11-30 @ c209415+dirty
+> Проверено: 2026-12-07 @ 2172ca9+dirty
 
 Формат: `BE-NN` — название. Приоритет P1 (важно) … P3. Бэклог — одна строка ≤ 200 символов на задачу, детали — в `backlog/BE-NN.md` (при старте задачи контракт переносится сюда, файл удаляется).
 Готовность — после зелёного `bash scripts/accept.sh` И APPROVE ревьюера `nestjs-reviewer`, если матрица в `acceptance.md` не освобождает от шага (см. `decisions.md` SH-D02, `CLAUDE.md`).
 
 ## В работе
+- **BE-68 (P1)** Эндпоинты GET /api/health/live и /api/health/ready
+  - Цель: оркестратор и мониторинг отличают «процесс жив» от «готов принимать трафик (БД доступна)».
+  - Критерии приёмки:
+    1. `GET /api/health/live` → 200 `{"status":"ok"}` без сессии, CSRF и Origin, без обращения к БД.
+    2. `GET /api/health/ready` → 200 `{"status":"ok"}` при доступной БД (`SELECT 1` через метод `PrismaService`, переиспользующий `checkDatabase`).
+    3. `/ready` при ошибке БД или таймауте (~2 с, поле переопределяется в тестах) → 503 `{"status":"unavailable"}` без деталей и строки подключения; тело вне формата ошибок §1.3, это оговорено в документации.
+    4. Одновременные проверки схлопываются (single-flight): параллельные `/ready` дают один вызов БД; результат кэшируется ~1 с.
+    5. Запросы к `/api/health/*` не логируются, в том числе на 503 (без `logger.error` фильтра); одна строка warn только при смене состояния БД ok↔fail, через `sanitize`.
+    6. Заголовок `Cache-Control: no-store` на обоих ответах; эндпоинты не попадают под лимиты auth.
+    7. Документация: `docs/client-integration.md` (новый раздел служебных эндпоинтов, убрать «health-эндпоинт» из §8б п.6), `docs/contract.md`, `.ai/memory/architecture.md` (модуль, маршруты, правило «health не логируется»); решение — в `decisions/`.
+  - Вне рамок: метрики, проверка WS, Dockerfile/compose healthcheck (BE-70), `connectionTimeoutMillis` пула (BE-75), graceful drain (BE-71), клиентская задача (клиент эндпоинты не вызывает).
+  - Затрагивает: новый модуль health, `src/prisma/prisma.service.ts`, `src/app.module.ts`, `docs/`, `.ai/memory/architecture.md`; контракт API: да; схема БД: нет.
+  - Проверка: `bash scripts/check-fast.sh`; финал `bash scripts/accept.sh`.
+  - Осталось: реализация, тесты, документация и решение BE-D42 закоммичены; дальше `bash scripts/accept.sh` → `nestjs-reviewer` (исправить BLOCKER/MAJOR) → push и PR в develop (`git-flow.md`).
 
 ## Бэклог
+- **BE-75 (P3)** Таймаут получения соединения пула PrismaPg (connectionTimeoutMillis): ожидание сейчас бесконечное; выделено из анализа BE-68
 - **BE-74 (P3)** Хвост BE-67 (MINOR ревью): ограничить таймаутом $disconnect перед финальной ошибкой старта, чтобы падение не превращалось в зависание
-- **BE-68 (P1)** Эндпоинты GET /api/health/live и /ready (ready = SELECT 1), без авторизации, без @nestjs/terminus; обновить docs/client-integration.md
 - **BE-69 (P1)** Скрипт scripts/dev.sh и npm run dev / dev:down: compose up -d --wait postgres → prisma migrate deploy → start:dev; идемпотентно, обновить README
 - **BE-71 (P2)** Проверить порядок graceful shutdown: стоп приёма, закрытие WS, дождаться текущих запросов, затем $disconnect; правки и тест при необходимости
 - **BE-70 (P3)** Dockerfile и сервис app в compose: service_healthy, сервис migrate, healthcheck /ready, restart, stop_grace_period. Прод — только Docker

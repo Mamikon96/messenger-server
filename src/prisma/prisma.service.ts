@@ -11,6 +11,7 @@ import { ConfigService } from '../config/config.service.js';
 const STARTUP_BUDGET_MS = 30_000;
 const RETRY_DELAY_MS = 1_000;
 const ATTEMPT_TIMEOUT_MS = 5_000;
+const READY_TIMEOUT_MS = 2_000;
 
 @Injectable()
 export class PrismaService
@@ -26,6 +27,8 @@ export class PrismaService
   retryDelayMs = RETRY_DELAY_MS;
   /** Верхняя граница одной попытки: зависший сокет не съедает весь бюджет. */
   attemptTimeoutMs = ATTEMPT_TIMEOUT_MS;
+  /** Таймаут пробы готовности (/ready). */
+  readyTimeoutMs = READY_TIMEOUT_MS;
 
   constructor(config: ConfigService) {
     const { databaseUrl } = config.get();
@@ -61,9 +64,18 @@ export class PrismaService
     }
   }
 
-  /** SELECT 1; бросает при недоступной БД. Переиспользуется в /ready. */
+  /** SELECT 1; бросает при недоступной БД. Используется стартовой проверкой и `ping`. */
   async checkDatabase(): Promise<void> {
     await this.$queryRaw`SELECT 1`;
+  }
+
+  /** Проба готовности с таймаутом; в ошибке нет секретов строки подключения. */
+  async ping(): Promise<void> {
+    try {
+      await this.withTimeout(() => this.checkDatabase(), this.readyTimeoutMs);
+    } catch (error) {
+      throw new Error(this.sanitize(error));
+    }
   }
 
   async onModuleDestroy(): Promise<void> {
