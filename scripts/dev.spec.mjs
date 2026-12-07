@@ -113,6 +113,8 @@ exit 0
     const exited = new Promise((res) => dev.on('exit', res));
     const pidFile = join(dir, '.dev.pid');
     expect(await waitFor(() => existsSync(pidFile) && readFileSync(pidFile, 'utf8').trim() !== '')).toBe(true);
+    // PID-файл пишется до того, как заглушка успевает залогировать запуск бэкенда
+    expect(await waitFor(() => calls().includes('npm run start:dev'))).toBe(true);
     return { dev, exited, pid: Number(readFileSync(pidFile, 'utf8').trim()) };
   };
 
