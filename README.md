@@ -5,12 +5,13 @@
 ## Локальный запуск
 
 ```bash
-cp .env.example .env        # проверить PUBLIC_URL и ALLOWED_ORIGINS (origin клиента); ключей провайдеров нет
-docker compose up -d --wait # dev-PostgreSQL на порту 5434 (БД messenger, данные в томе)
-npm install                 # генерирует клиент Prisma
-npm run db:migrate          # применить миграции
-npm run start:dev
+cp .env.example .env # проверить PUBLIC_URL и ALLOWED_ORIGINS (origin клиента); ключей провайдеров нет
+npm install          # генерирует клиент Prisma
+npm run dev          # PostgreSQL (порт 5434) → миграции → start:dev
+npm run dev:down     # остановить бэкенд и контейнер БД (данные в томе сохраняются)
 ```
+
+`npm run dev` = `scripts/dev.sh`: `docker compose up -d --wait postgres`, `npm run db:migrate`, `npm run start:dev`. Команда идемпотентна: при работающей БД ничего не ломает, остановленный контейнер запускает, а при расхождении конфигурации с `docker-compose.yml` (например, `restart: unless-stopped` добавили после создания контейнера) compose пересоздаёт контейнер, и RestartPolicy становится `unless-stopped`. Ctrl+C останавливает только бэкенд, БД продолжает работать. PID бэкенда пишется в `.dev.pid` (в `.gitignore`), по нему `dev:down` гасит процессы. `DATABASE_URL` в `.env.example` смотрит на тот же порт 5434, что и compose.
 
 `PUBLIC_URL` — внешний адрес приложения: от него зависит флаг `Secure` у cookie сессии (только при `https`).
 
@@ -25,7 +26,9 @@ npm run start:dev
 ## Команды
 
 ```bash
-npm run start:dev      # запуск с перезагрузкой
+npm run dev            # БД + миграции + запуск с перезагрузкой
+npm run dev:down       # остановка бэкенда и БД
+npm run start:dev      # только бэкенд с перезагрузкой (БД уже поднята)
 npm run build          # сборка
 npm run lint           # oxlint
 npm test               # unit (Vitest)
